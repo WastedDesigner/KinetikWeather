@@ -452,6 +452,8 @@ namespace KinetikSuite
     {
         public string Name;
         public bool Light;
+        // Signal and Runner: hard edges, Impact headings, one structural colour (the look of Stats v6, Hub and Notes).
+        public bool Sig { get { return Name != null && (Name.StartsWith("Signal") || Name.StartsWith("Runner")); } }
         // Page, sidebar, card, card under the mouse, text box, hairline, text, secondary text, accent, text on the accent, warning, good.
         public System.Drawing.Color Bg, Nav, Card, Hover, Field, Border, Text, Sub, Accent, OnAccent, Warn, Good;
 
@@ -602,7 +604,7 @@ namespace KinetikSuite
             try
             {
                 int dark = Light ? 0 : 1; DwmSetWindowAttribute(handle, 20, ref dark, 4);
-                int round = 2; DwmSetWindowAttribute(handle, 33, ref round, 4);
+                int round = Sig ? 1 : 2; DwmSetWindowAttribute(handle, 33, ref round, 4);
                 int caption = Ref(Bg); DwmSetWindowAttribute(handle, 35, ref caption, 4);
                 int text = Ref(Text); DwmSetWindowAttribute(handle, 36, ref text, 4);
                 int border = Ref(Border); DwmSetWindowAttribute(handle, 34, ref border, 4);
@@ -743,6 +745,7 @@ namespace KinetikSuite
     {
         public static System.Drawing.Drawing2D.GraphicsPath Round(System.Drawing.RectangleF r, float rad)
         {
+            if (Look.Current.Sig) rad = 0;
             var p = new System.Drawing.Drawing2D.GraphicsPath(); float d = Math.Max(0.5f, Math.Min(rad * 2, Math.Min(r.Width, r.Height)));
             p.AddArc(r.X, r.Y, d, d, 180, 90); p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
             p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
@@ -751,7 +754,7 @@ namespace KinetikSuite
         public static void Fill(System.Drawing.Graphics g, System.Drawing.RectangleF r, float rad, System.Drawing.Color c)
         { using (var p = Round(r, rad)) using (var b = new System.Drawing.SolidBrush(c)) g.FillPath(b, p); }
         public static void Stroke(System.Drawing.Graphics g, System.Drawing.RectangleF r, float rad, System.Drawing.Color c)
-        { using (var p = Round(r, rad)) using (var pen = new System.Drawing.Pen(c, 1)) g.DrawPath(pen, p); }
+        { using (var p = Round(r, rad)) using (var pen = new System.Drawing.Pen(c, Look.Current.Sig ? 2f : 1f)) g.DrawPath(pen, p); }
         public static void Chevron(System.Drawing.Graphics g, System.Drawing.RectangleF r, System.Drawing.Color c, bool up = false)
         {
             float cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2, w = (up ? -1 : 1) * Math.Min(r.Width, r.Height) * 0.16f;
@@ -790,7 +793,7 @@ namespace KinetikSuite
             if (on) Paths.Fill(g, r, r.Height / 2, l.Accent);
             else using (var p = Paths.Round(r, r.Height / 2)) using (var pen = new System.Drawing.Pen(Focused && ShowFocusCues ? l.Accent : l.Sub, 1.5f)) g.DrawPath(pen, p);
             float d = r.Height - (on ? 8 : 10), x = on ? r.Right - d - 4 : r.X + 5;
-            using (var b = new System.Drawing.SolidBrush(on ? l.OnAccent : l.Sub)) g.FillEllipse(b, x, r.Y + (r.Height - d) / 2, d, d);
+            using (var b = new System.Drawing.SolidBrush(on ? l.OnAccent : l.Sub)) { if (l.Sig) g.FillRectangle(b, x, r.Y + (r.Height - d) / 2, d, d); else g.FillEllipse(b, x, r.Y + (r.Height - d) / 2, d, d); }
         }
     }
 
@@ -832,8 +835,30 @@ namespace KinetikSuite
             if (!accent || !Enabled) Paths.Stroke(g, r, 6 * scale, Focused && ShowFocusCues ? l.Accent : l.Border);
             // â†‘ and â†“ are drawn as chevrons: the font's arrows can come out as coloured emoji.
             if (Text == "â†‘" || Text == "â†“") Paths.Chevron(g, new System.Drawing.RectangleF(0, 0, Width - 1, Height - 1), text, Text == "â†‘");
-            else System.Windows.Forms.TextRenderer.DrawText(g, Text, Font, ClientRectangle, text,
+            else System.Windows.Forms.TextRenderer.DrawText(g, l.Sig ? Text.ToUpperInvariant() : Text, Font, ClientRectangle, text,
                 System.Windows.Forms.TextFormatFlags.HorizontalCenter | System.Windows.Forms.TextFormatFlags.VerticalCenter | System.Windows.Forms.TextFormatFlags.SingleLine | System.Windows.Forms.TextFormatFlags.NoPrefix);
+        }
+    }
+
+    // A numbered section heading in the Signal themes: "01 / TITLE" over a hard rule.
+    public class SigHead : System.Windows.Forms.Control
+    {
+        readonly int n; readonly float scale;
+        public SigHead(int n, string title, float scale, int width)
+        {
+            this.n = n; this.scale = scale; Text = title;
+            SetStyle(System.Windows.Forms.ControlStyles.AllPaintingInWmPaint | System.Windows.Forms.ControlStyles.OptimizedDoubleBuffer | System.Windows.Forms.ControlStyles.UserPaint, true);
+            Size = new System.Drawing.Size(width, (int)(26 * scale));
+        }
+        protected override void OnPaint(System.Windows.Forms.PaintEventArgs e)
+        {
+            var g = e.Graphics; var l = Look.Current; g.Clear(Parent != null ? Parent.BackColor : l.Bg);
+            string num = "0" + n + " /";
+            var f = System.Windows.Forms.TextFormatFlags.NoPadding | System.Windows.Forms.TextFormatFlags.NoPrefix;
+            int nw = System.Windows.Forms.TextRenderer.MeasureText(g, num, Font, new System.Drawing.Size(999, 99), f).Width;
+            System.Windows.Forms.TextRenderer.DrawText(g, num, Font, new System.Drawing.Point(0, 0), l.Accent, f);
+            System.Windows.Forms.TextRenderer.DrawText(g, Text.ToUpperInvariant(), Font, new System.Drawing.Point(nw + (int)(3 * scale), 0), l.Text, f);
+            using (var b = new System.Drawing.SolidBrush(l.Text)) g.FillRectangle(b, 0, Height - Math.Max(2, (int)(2 * scale)), Width, Math.Max(2, (int)(2 * scale)));
         }
     }
 
@@ -875,6 +900,20 @@ namespace KinetikSuite
         {
             var g = e.Graphics; var lk = Look.Current; g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             g.Clear(Parent != null ? Parent.BackColor : lk.Bg);
+            if (lk.Sig)
+            {
+                // square rows joined into one block: hard 2px rules at the edges, a hairline between rows
+                using (var b = new System.Drawing.SolidBrush(BackColor)) g.FillRectangle(b, ClientRectangle);
+                float rw = Math.Max(2, 2 * scale);
+                using (var b = new System.Drawing.SolidBrush(lk.Text))
+                {
+                    g.FillRectangle(b, 0, 0, rw, Height); g.FillRectangle(b, Width - rw, 0, rw, Height);
+                    if (first) g.FillRectangle(b, 0, 0, Width, rw);
+                    if (last) g.FillRectangle(b, 0, Height - rw, Width, rw);
+                }
+                if (!first) using (var b = new System.Drawing.SolidBrush(lk.Border)) g.FillRectangle(b, rw, 0, Width - rw * 2, 1);
+                return;
+            }
             var r = new System.Drawing.RectangleF(0, 0, Width - 1, last ? Height - 1 : Height);
             float d = 16 * scale;
             using (var p = new System.Drawing.Drawing2D.GraphicsPath())
@@ -903,13 +942,16 @@ namespace KinetikSuite
             public int Width { get { return w.RowW; } }
             int S(float v) { return (int)Math.Round(v * w.k); }
 
+            int sections;
             public void Section(string title)
             {
+                if (Look.Current.Sig) { list.Controls.Add(new SigHead(++sections, title, w.k, w.RowW) { Font = w.UI(9f, System.Drawing.FontStyle.Bold), Margin = new System.Windows.Forms.Padding(0, S(14), 0, S(10)) }); return; }
                 list.Controls.Add(new System.Windows.Forms.Label { Text = title.ToUpperInvariant(), Font = w.UI(8f, System.Drawing.FontStyle.Bold), ForeColor = Look.Current.Sub, AutoSize = false, Size = new System.Drawing.Size(w.RowW, S(32)), TextAlign = System.Drawing.ContentAlignment.BottomLeft, Margin = new System.Windows.Forms.Padding(S(4), S(10), 0, S(8)) });
             }
 
             public void Hint(string text, int lines = 2)
             {
+                if (Look.Current.Sig) { list.Controls.Add(new System.Windows.Forms.Label { Text = text.ToUpperInvariant(), Font = w.Mono(8f), ForeColor = Look.Current.Sub, AutoSize = false, Size = new System.Drawing.Size(w.RowW, S(16 * lines + 6)), Margin = new System.Windows.Forms.Padding(0, S(2), 0, S(8)) }); return; }
                 list.Controls.Add(new System.Windows.Forms.Label { Text = text, Font = w.UI(9f), ForeColor = Look.Current.Sub, AutoSize = false, Size = new System.Drawing.Size(w.RowW, S(18 * lines + 6)), Margin = new System.Windows.Forms.Padding(S(4), S(2), 0, S(8)) });
             }
 
@@ -988,12 +1030,17 @@ namespace KinetikSuite
         readonly Dictionary<string, System.Drawing.Font> fonts = new Dictionary<string, System.Drawing.Font>();
         internal System.Drawing.Font UI(float pt, System.Drawing.FontStyle st = System.Drawing.FontStyle.Regular)
         {
-            var key = pt + "|" + st;
+            var key = pt + "|" + st + "|" + Look.Current.Sig;
             System.Drawing.Font f;
             if (!fonts.TryGetValue(key, out f))
             {
                 string family = "Segoe UI";
                 try { using (var t = new System.Drawing.Font("Segoe UI Variable Text", 9f)) if (t.Name == "Segoe UI Variable Text") family = t.Name; } catch { }
+                if (Look.Current.Sig)
+                {
+                    family = "Arial";
+                    try { using (var t = new System.Drawing.Font("Arial Narrow", 9f)) if (t.Name == "Arial Narrow") { family = t.Name; pt *= 1.1f; } } catch { }
+                }
                 fonts[key] = f = new System.Drawing.Font(family, pt, st);
             }
             return f;
@@ -1019,6 +1066,16 @@ namespace KinetikSuite
             {
                 var g = e.Graphics; var lk = Look.Current;
                 g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                if (lk.Sig)
+                {
+                    using (var ab = new System.Drawing.SolidBrush(lk.Accent)) g.FillRectangle(ab, 0, 0, nav.Width, S(5));
+                    string nm = (app.StartsWith("Kinetik ") ? app.Substring(8) : app).ToUpperInvariant();
+                    System.Windows.Forms.TextRenderer.DrawText(g, "//", Impact(15f), new System.Drawing.Point(S(18), S(22)), lk.Accent, System.Windows.Forms.TextFormatFlags.NoPadding);
+                    System.Windows.Forms.TextRenderer.DrawText(g, nm, Impact(15f), new System.Drawing.Point(S(40), S(22)), lk.Text, System.Windows.Forms.TextFormatFlags.NoPadding);
+                    System.Windows.Forms.TextRenderer.DrawText(g, "KINETIK // V" + version, Mono(7.5f), new System.Drawing.Point(S(18), nav.Height - S(30)), lk.Sub, System.Windows.Forms.TextFormatFlags.NoPadding);
+                    using (var pen = new System.Drawing.Pen(lk.Text, Math.Max(2, S(2)))) g.DrawLine(pen, nav.Width - 1, 0, nav.Width - 1, nav.Height);
+                    return;
+                }
                 if (logo != null) g.DrawImage(logo, new System.Drawing.Rectangle(S(20), S(24), S(26), S(26)));
                 string top = app.StartsWith("Kinetik ") ? "Kinetik" : app, second = app.StartsWith("Kinetik ") ? app.Substring(8) : "";
                 System.Windows.Forms.TextRenderer.DrawText(g, top, UI(12.5f, System.Drawing.FontStyle.Bold), new System.Drawing.Point(S(54), S(18)), lk.Text, System.Windows.Forms.TextFormatFlags.NoPadding);
@@ -1036,6 +1093,15 @@ namespace KinetikSuite
             {
                 var g = e.Graphics; var lk = Look.Current; g.Clear(lk.Bg);
                 if (page == null) return;
+                if (lk.Sig)
+                {
+                    using (var ab = new System.Drawing.SolidBrush(lk.Accent)) g.FillRectangle(ab, 0, 0, header.Width, S(5));
+                    System.Windows.Forms.TextRenderer.DrawText(g, "//", Impact(20f), new System.Drawing.Point(S(26), S(16)), lk.Accent, System.Windows.Forms.TextFormatFlags.NoPadding);
+                    System.Windows.Forms.TextRenderer.DrawText(g, page.Name.ToUpperInvariant(), Impact(20f), new System.Drawing.Point(S(54), S(16)), lk.Text, System.Windows.Forms.TextFormatFlags.NoPadding);
+                    System.Windows.Forms.TextRenderer.DrawText(g, (page.Sub ?? "").ToUpperInvariant(), Mono(8f), new System.Drawing.Rectangle(S(28), S(54), header.Width - S(56), S(18)), lk.Sub, System.Windows.Forms.TextFormatFlags.NoPadding | System.Windows.Forms.TextFormatFlags.EndEllipsis | System.Windows.Forms.TextFormatFlags.SingleLine);
+                    using (var pen = new System.Drawing.Pen(lk.Text, Math.Max(2, S(2)))) g.DrawLine(pen, 0, header.Height - 1, header.Width, header.Height - 1);
+                    return;
+                }
                 System.Windows.Forms.TextRenderer.DrawText(g, page.Name, UI(17f, System.Drawing.FontStyle.Bold), new System.Drawing.Point(S(28), S(20)), lk.Text, System.Windows.Forms.TextFormatFlags.NoPadding);
                 System.Windows.Forms.TextRenderer.DrawText(g, page.Sub ?? "", UI(9.5f), new System.Drawing.Rectangle(S(29), S(54), header.Width - S(56), S(20)), lk.Sub, System.Windows.Forms.TextFormatFlags.NoPadding | System.Windows.Forms.TextFormatFlags.EndEllipsis | System.Windows.Forms.TextFormatFlags.SingleLine);
             };
@@ -1051,6 +1117,22 @@ namespace KinetikSuite
         }
 
         int S(float v) { return (int)Math.Round(v * k); }
+
+        static bool Has(string family) { try { using (var t = new System.Drawing.Font(family, 9f)) return t.Name == family; } catch { return false; } }
+        internal System.Drawing.Font Mono(float pt)
+        {
+            var key = "mono" + pt;
+            System.Drawing.Font f;
+            if (!fonts.TryGetValue(key, out f)) fonts[key] = f = new System.Drawing.Font(Has("Courier New") ? "Courier New" : "Consolas", pt);
+            return f;
+        }
+        internal System.Drawing.Font Impact(float pt)
+        {
+            var key = "imp" + pt;
+            System.Drawing.Font f;
+            if (!fonts.TryGetValue(key, out f)) fonts[key] = f = new System.Drawing.Font(Has("Impact") ? "Impact" : "Arial Black", pt);
+            return f;
+        }
 
         protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Look.Current.Window(Handle); }
 
@@ -1095,6 +1177,17 @@ namespace KinetikSuite
                 var g = e.Graphics; var l = Look.Current; g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
                 g.Clear(l.Nav);
                 bool sel = p == page;
+                if (l.Sig)
+                {
+                    // the selected page takes the structural colour, as the accent block does on the widget
+                    var col = sel ? l.OnAccent : hot ? l.Text : l.Sub;
+                    if (sel) using (var ab = new System.Drawing.SolidBrush(l.Accent)) g.FillRectangle(ab, 0, 0, c.Width, c.Height - S(2));
+                    else if (hot) using (var hb = new System.Drawing.SolidBrush(l.Hover)) g.FillRectangle(hb, 0, 0, c.Width, c.Height - S(2));
+                    Glyph(g, p.Glyph, new System.Drawing.RectangleF(S(13), (c.Height - S(16)) / 2f, S(16), S(16)), col);
+                    System.Windows.Forms.TextRenderer.DrawText(g, p.Name.ToUpperInvariant(), UI(10f, System.Drawing.FontStyle.Bold), new System.Drawing.Rectangle(S(40), 0, c.Width - S(44), c.Height), col,
+                        System.Windows.Forms.TextFormatFlags.VerticalCenter | System.Windows.Forms.TextFormatFlags.SingleLine | System.Windows.Forms.TextFormatFlags.NoPrefix | System.Windows.Forms.TextFormatFlags.NoPadding);
+                    return;
+                }
                 if (sel || hot) Paths.Fill(g, new System.Drawing.RectangleF(0, 0, c.Width - 1, c.Height - 1), S(6), sel ? l.Hover : l.Card);
                 if (sel) Paths.Fill(g, new System.Drawing.RectangleF(0, S(10), S(3), c.Height - S(20)), S(1.5f), l.Accent);
                 Glyph(g, p.Glyph, new System.Drawing.RectangleF(S(13), (c.Height - S(16)) / 2f, S(16), S(16)), sel ? l.Accent : hot ? l.Text : l.Sub);
