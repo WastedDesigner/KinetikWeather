@@ -1548,7 +1548,7 @@ class WeatherForm : Form
                 using (var ab = new SolidBrush(th.Accent)) g.DrawString("0" + num + " /", M(8), ab, new RectangleF(x + P, cy + 8 * u, 40 * u, 14 * u), fmtL);
                 string place = (c.Place == "" ? "Weather" : c.Place).ToUpperInvariant() + " // NOW";
                 g.DrawString(place, M(8), sub, new RectangleF(x + P + 34 * u, cy + 8 * u, lw - 34 * u, 14 * u), fmtL);
-                g.DrawString(Temp(c.FeelsHero ? f.Feels : f.Temp), Imp(54), text, new RectangleF(x + P - 4 * u, cy + 26 * u, lw + 4 * u, 62 * u), fmtL);
+                g.DrawString(Temp(c.FeelsHero ? f.Feels : f.Temp), Imp(50), text, new RectangleF(x + P - 4 * u, cy + 20 * u, lw + 4 * u, 80 * u), fmtL); // clear of the place line above
                 g.DrawString(Weather.Describe(f.Code, f.IsDay).ToUpperInvariant(), Imp(15), text, new RectangleF(x + P, cy + 84 * u, lw, 22 * u), fmtL);
                 var parts = new List<string>();
                 if (today != null) { parts.Add("H " + Temp(today.Max)); parts.Add("L " + Temp(today.Min)); }
