@@ -22,12 +22,12 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Kinetik Weather")]
 [assembly: AssemblyProduct("Kinetik Weather")]
 [assembly: AssemblyCopyright("Copyright © 2026 Akila Sella Hennedige")]
-[assembly: AssemblyVersion("2.2.0.0")]
+[assembly: AssemblyVersion("2.2.1.0")]
 [assembly: AssemblyFileVersion("2.2.0.0")]
 
 static class Program
 {
-    public const string Version = "2.2.0";
+    public const string Version = "2.2.1";
     // --demo: a made-up forecast, nothing fetched, read from or saved to this PC. "--theme Name" picks its theme.
     // "--shot file.png" draws the demo card into a PNG and quits (for the README screenshots). "--view 0|1|2" picks how
     // the demo's four places are shown (see Settings.View).
@@ -83,7 +83,7 @@ class Settings
     public bool RainAlert = true, ShowWarnings = true, ShowAir = true, FeelsHero; // FeelsHero: the big temperature is the feels-like one
     public int View = 1; // 0 just the main place, 1 the main place in full with the others as rows below, 2 every place as a row
     public bool Use24h = CultureInfo.CurrentCulture.DateTimeFormat.ShortTimePattern.Contains("H");
-    public string ThemeName = "Midnight", FontName = ""; // "" = Segoe UI Variable Text
+    public string ThemeName = "Signal dark", FontName = ""; // "" = Segoe UI Variable Text
     public string Place = "", Lat = "", Lon = "";        // the main place; Lat/Lon as invariant-culture decimals
     public string Others = "";                           // the other places, "Name|lat|lon" joined by ";"
 
@@ -138,7 +138,7 @@ class Settings
         if (Program.Demo)
             return new Settings
             {
-                Layer = 2, ThemeName = Program.DemoTheme ?? "Midnight", X = 240, Y = 160,
+                Layer = 2, ThemeName = Program.DemoTheme ?? "Signal dark", X = 240, Y = 160,
                 Place = "Melbourne", Lat = "-37.81", Lon = "144.96", Fahrenheit = false, Wind = 0, Use24h = false,
                 Others = "Sydney|-33.87|151.21;Tokyo|35.68|139.69;London|51.51|-0.13", View = Math.Max(0, Math.Min(2, Program.DemoView))
             };
@@ -1184,7 +1184,25 @@ class WeatherForm : Form
 
     Bitmap textLayer;
     readonly ShadowCache shadow = new ShadowCache();
-    string Fam { get { return c.FontName != "" && Draw.HasFont(c.FontName) ? c.FontName : Theme.IsTerm(c.ThemeName) ? Theme.Mono : Draw.Family; } }
+    bool Sig { get { return Theme.IsSig(c.ThemeName); } }
+    string Fam { get { return c.FontName != "" && Draw.HasFont(c.FontName) ? c.FontName : Theme.IsTerm(c.ThemeName) ? Theme.Mono : Sig ? Narrow : Draw.Family; } }
+    static string Narrow { get { return Draw.HasFont("Arial Narrow") ? "Arial Narrow" : "Arial"; } }
+
+    // Impact (Bahnschrift bold in Runner) for the big numbers and headings.
+    Font Imp(float size)
+    {
+        var key = Fam + "|" + u + "|" + DeviceDpi;
+        if (key != fontKey) { DisposeFonts(); fontKey = key; }
+        var k = "imp" + size + c.ThemeName.StartsWith("Runner");
+        Font f;
+        if (!fonts.TryGetValue(k, out f))
+        {
+            bool run = c.ThemeName.StartsWith("Runner") && Draw.HasFont("Bahnschrift");
+            string fam = run ? "Bahnschrift" : Draw.HasFont("Impact") ? "Impact" : "Arial Black";
+            fonts[k] = f = new Font(fam, (run ? size * 0.9f : size) * u / (DeviceDpi / 96f), run ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Point);
+        }
+        return f;
+    }
 
     // Fonts by size and style, made again only when the font or scale changes.
     readonly Dictionary<string, Font> fonts = new Dictionary<string, Font>();
@@ -1203,6 +1221,7 @@ class WeatherForm : Form
     // The big temperature: Segoe UI Variable Display's light weight when the default font is in use.
     Font Big(float size)
     {
+        if (Sig && c.FontName == "") return Imp(size);
         bool display = c.FontName == "" && !Theme.IsTerm(c.ThemeName) && Draw.HasFont("Segoe UI Variable Display Light");
         if (!display) return F(size);
         var key = Fam + "|" + u + "|" + DeviceDpi;
@@ -1219,7 +1238,8 @@ class WeatherForm : Form
     static readonly StringFormat fmtR = new StringFormat { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
     static readonly StringFormat fmtC = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap };
 
-    float CardRadius(Theme th) { return (th.Term ? 6 : 18) * u; }
+    float CardRadius(Theme th) { return (th.Sig ? 0 : th.Term ? 6 : 18) * u; }
+    float Rule(Theme th) { return Math.Max(1, th.Sig ? 2 * u : u); } // the outline weight
 
     void PaintCard(Graphics target, int cardW, int cardH, float pad)
     {
@@ -1230,7 +1250,7 @@ class WeatherForm : Form
 
         var card = new RectangleF(margin, margin, cardW, cardH);
         float rad = CardRadius(th);
-        shadow.Paint(target, winW, winH, card + "|" + u + "|" + c.Opacity + "|" + rad, sg =>
+        if (!th.Sig) shadow.Paint(target, winW, winH, card + "|" + u + "|" + c.Opacity + "|" + rad, sg =>
         {
             for (int i = 1; i <= 6; i++)
                 using (var p = Draw.Round(RectangleF.Inflate(card, i * 1.6f * u, i * 1.6f * u), rad + i * 1.6f * u))
@@ -1305,7 +1325,8 @@ class WeatherForm : Form
                     g.Clip = old; old.Dispose();
                 }
             }
-            using (var pen = new Pen(th.Term ? Color.FromArgb(150, th.Sub) : th.Line, th.Term ? Math.Max(1, u) : 1)) g.DrawPath(pen, p);
+            if (th.Sig) { float w2 = Rule(th); using (var pen = new Pen(th.Text, w2)) g.DrawRectangle(pen, card.X + w2 / 2, card.Y + w2 / 2, card.Width - w2, card.Height - w2); }
+            else using (var pen = new Pen(th.Term ? Color.FromArgb(150, th.Sub) : th.Line, th.Term ? Math.Max(1, u) : 1)) g.DrawPath(pen, p);
         }
 
         using (var text = new SolidBrush(th.Text))
@@ -1317,14 +1338,21 @@ class WeatherForm : Form
             string status = fetching && f == null ? "Updating…"
                 : lastError != null ? (f == null ? "" : "Offline · " + Ago(f.Fetched))
                 : f != null ? "Updated " + Ago(c.View == 2 ? OldestFetch : f.Fetched) : "";
+            if (th.Sig) status = status.ToUpperInvariant();
             var sw = status == "" ? 0 : g.MeasureString(status, F(8.5f), 400, fmtR).Width + 4 * u;
             using (var warn = new SolidBrush(lastError != null ? th.Accent : th.Sub))
                 g.DrawString(status, F(8.5f), warn, new RectangleF(x + w - sw, y, sw, HeaderH * u), fmtR);
             string title = !c.HasPlace ? "Kinetik Weather" : c.View == 2 ? "Weather" : (c.Place == "" ? "Weather" : c.Place);
             float tx = x;
-            if (th.Term) title = "> " + title;
+            if (th.Sig)
+            {
+                title = title.ToUpperInvariant();
+                using (var ab = new SolidBrush(th.Accent)) g.DrawString("//", Imp(11), ab, new RectangleF(x, y, 20 * u, HeaderH * u), fmtL);
+                tx += 20 * u;
+            }
+            else if (th.Term) title = "> " + title;
             else if (c.HasPlace && c.View != 2) { Pin(g, th, x, y + HeaderH * u / 2); tx += 14 * u; }
-            g.DrawString(title, F(11, FontStyle.Bold), text, new RectangleF(tx, y, w - sw - 6 * u - (tx - x), HeaderH * u), fmtL);
+            g.DrawString(title, th.Sig ? Imp(11) : F(11, FontStyle.Bold), text, new RectangleF(tx, y, w - sw - 6 * u - (tx - x), HeaderH * u), fmtL);
             y += HeaderH * u;
 
             if (!c.HasPlace || (Detailed && f == null))
@@ -1379,7 +1407,7 @@ class WeatherForm : Form
                 if (Detailed)
                 {
                     y += Gap * u;
-                    g.DrawString(th.Term ? "-- other places --" : "Other places", F(8, FontStyle.Bold), sub, new RectangleF(x, y, w, 18 * u), fmtL);
+                    g.DrawString(th.Sig ? "OTHER PLACES" : th.Term ? "-- other places --" : "Other places", F(8, FontStyle.Bold), sub, new RectangleF(x, y, w, 18 * u), fmtL);
                     y += 18 * u;
                 }
                 else y += 4 * u;
@@ -1397,6 +1425,7 @@ class WeatherForm : Form
     // A section's background: a faint rounded panel, or a thin box in the terminal themes.
     void Tile(Graphics g, Theme th, RectangleF r)
     {
+        if (th.Sig) { float w2 = Rule(th); using (var pen = new Pen(th.Text, w2)) g.DrawRectangle(pen, r.X + w2 / 2, r.Y + w2 / 2, r.Width - w2, r.Height - w2); return; }
         using (var p = Draw.Round(r, (th.Term ? 3 : 12) * u))
         {
             if (th.Term) { using (var pen = new Pen(Color.FromArgb(110, th.Sub), Math.Max(1, u))) g.DrawPath(pen, p); return; }
@@ -1420,23 +1449,35 @@ class WeatherForm : Form
     }
 
     Color RainCol(Theme th) { return th.Term ? th.Text : th.Light ? Color.FromArgb(40, 120, 230) : WxIcon.Rain; }
-    Color SunCol(Theme th) { return th.Term ? th.Text : WxIcon.Sun; }
+    Color SunCol(Theme th) { return th.Sig ? th.Accent : th.Term ? th.Text : WxIcon.Sun; }
     Color TempCol(Theme th, double celsius) { return th.Term ? th.Text : TempColour(celsius); }
 
     // the big temperature with the condition and the day's range under it, and a large icon on the right
     void PaintHero(Graphics g, Theme th, Brush text, Brush sub, Forecast f, float x, float y, float w)
     {
-        float isz = 78 * u;
-        WxIcon.Paint(g, new RectangleF(x + w - isz + 4 * u, y + 2 * u, isz, isz), f.Code, f.IsDay, th.Light);
+        float isz = 78 * u, blockW = th.Sig ? 100 * u : 0;
+        if (th.Sig)
+        {
+            // the structural-colour block: a flat ink icon on the accent
+            var blk = new RectangleF(x + w - blockW, y, blockW, HeroH * u - 6 * u);
+            using (var b = new SolidBrush(th.Accent)) g.FillRectangle(b, blk);
+            var m = WxIcon.Mono; var mb = WxIcon.MonoBg;
+            WxIcon.Mono = th.OnAccent; WxIcon.MonoBg = th.Accent;
+            isz = 62 * u;
+            WxIcon.Paint(g, new RectangleF(blk.X + (blk.Width - isz) / 2, blk.Y + (blk.Height - isz) / 2, isz, isz), f.Code, f.IsDay, false);
+            WxIcon.Mono = m; WxIcon.MonoBg = mb;
+            isz = blockW + 8 * u;
+        }
+        else WxIcon.Paint(g, new RectangleF(x + w - isz + 4 * u, y + 2 * u, isz, isz), f.Code, f.IsDay, th.Light);
         var t = Temp(c.FeelsHero ? f.Feels : f.Temp);
-        g.DrawString(t, Big(40), text, new RectangleF(x - 4 * u, y - 2 * u, w - isz, 62 * u), fmtL);
+        g.DrawString(t, th.Sig ? Imp(46) : Big(40), text, new RectangleF(x - 4 * u, y - 2 * u, w - isz, 62 * u), fmtL);
         var today = TodayOf(f);
-        g.DrawString(Weather.Describe(f.Code, f.IsDay), F(11.5f, FontStyle.Bold), text, new RectangleF(x, y + 60 * u, w - 8 * u, 18 * u), fmtL);
+        g.DrawString(th.Sig ? Weather.Describe(f.Code, f.IsDay).ToUpperInvariant() : Weather.Describe(f.Code, f.IsDay), th.Sig ? Imp(12) : F(11.5f, FontStyle.Bold), text, new RectangleF(x, y + 60 * u, w - 8 * u, 18 * u), fmtL);
         string hl = today != null ? "H " + Temp(today.Max) + "   L " + Temp(today.Min) : "";
         if (c.FeelsHero) hl = "Feels like  ·  actual " + Temp(f.Temp) + (hl != "" ? "   ·   " + hl : "");
         else if (!c.ShowDetails) hl += (hl != "" ? "   ·   " : "") + "Feels " + Temp(f.Feels);
         if (TimeZoneDiffers(f)) hl += (hl != "" ? "   ·   " : "") + ClockText(f.PlaceNow) + " there";
-        g.DrawString(hl, F(9), sub, new RectangleF(x, y + 78 * u, w, 17 * u), fmtL);
+        g.DrawString(th.Sig ? hl.ToUpperInvariant() : hl, F(9), sub, new RectangleF(x, y + 78 * u, w - (th.Sig ? 8 * u : 0), 17 * u), fmtL);
     }
 
     static bool TimeZoneDiffers(Forecast f) { return Math.Abs(f.Offset - TimeZoneInfo.Local.GetUtcOffset(DateTime.UtcNow).TotalSeconds) >= 60; }
@@ -1467,8 +1508,8 @@ class WeatherForm : Form
             var r = new RectangleF(x + i * (cw + gap), y, cw, h);
             Tile(g, th, r);
             float room = r.Width - 12 * u;
-            var label = g.MeasureString(items[i][0], F(7.5f)).Width <= room ? items[i][0] : items[i][1];
-            g.DrawString(label, F(7.5f), sub, new RectangleF(r.X + 8 * u, r.Y + 6 * u, room, 16 * u), fmtL);
+            var label = g.MeasureString(th.Sig ? items[i][0].ToUpperInvariant() : items[i][0], F(7.5f)).Width <= room ? items[i][0] : items[i][1];
+            g.DrawString(th.Sig ? label.ToUpperInvariant() : label, F(7.5f), sub, new RectangleF(r.X + 8 * u, r.Y + 6 * u, room, 16 * u), fmtL);
             float vx = r.X + 8 * u;
             if (i == 1 && !double.IsNaN(f.WindDir))
             {
@@ -1476,8 +1517,8 @@ class WeatherForm : Form
                 vx += 13 * u;
             }
             if (aq != null && i == items.Count - 1)
-                using (var b = new SolidBrush(Weather.AqiColour(aq.Aqi))) g.FillEllipse(b, r.Right - 14 * u, r.Y + 10 * u, 6 * u, 6 * u);
-            var vf = F(10.5f, FontStyle.Bold);
+                using (var b = new SolidBrush(th.Sig ? th.Accent : Weather.AqiColour(aq.Aqi))) g.FillRectangle(b, r.Right - 14 * u, r.Y + 10 * u, 6 * u, 6 * u);
+            var vf = th.Sig ? Imp(13) : F(10.5f, FontStyle.Bold);
             float vw = g.MeasureString(items[i][2], vf, 400, fmtL).Width - 1 * u;
             g.DrawString(items[i][2], vf, text, new RectangleF(vx, r.Y + 23 * u, r.Right - vx - 4 * u, 20 * u), fmtL);
             if (items[i][3] != "" && vx + vw < r.Right - 8 * u)
@@ -1507,6 +1548,13 @@ class WeatherForm : Form
     {
         var col = alerts[0].Level == 2 ? Color.FromArgb(235, 72, 72) : Color.FromArgb(255, 170, 60);
         if (th.Term) col = th.Text;
+        if (th.Sig)
+        {
+            using (var b = new SolidBrush(th.Accent)) g.FillRectangle(b, r);
+            string m2 = (WarnText(alerts[0], f) + (alerts.Count > 1 ? "   +" + (alerts.Count - 1) : "")).ToUpperInvariant();
+            using (var ink = new SolidBrush(th.OnAccent)) g.DrawString("!  " + m2, F(9, FontStyle.Bold), ink, new RectangleF(r.X + 10 * u, r.Y, r.Width - 16 * u, r.Height), fmtL);
+            return;
+        }
         using (var p = Draw.Round(r, (th.Term ? 3 : 9) * u))
         {
             using (var b = new SolidBrush(Color.FromArgb(th.Light ? 40 : 46, col))) g.FillPath(b, p);
@@ -1602,7 +1650,7 @@ class WeatherForm : Form
         {
             var pt = pts[i];
             float r = (i == 0 ? 3.6f : 2.4f) * u;
-            using (var b = new SolidBrush(i == 0 ? th.Text : TempCol(th, double.IsNaN(temps[i]) ? lo : temps[i]))) g.FillEllipse(b, pt.X - r, pt.Y - r, r * 2, r * 2);
+            using (var b = new SolidBrush(i == 0 ? (th.Sig ? th.Accent : th.Text) : TempCol(th, double.IsNaN(temps[i]) ? lo : temps[i]))) g.FillEllipse(b, pt.X - r, pt.Y - r, r * 2, r * 2);
             if (i == 0) using (var pen = new Pen(th.Bg, 1.4f * u)) g.DrawEllipse(pen, pt.X - r, pt.Y - r, r * 2, r * 2);
             g.DrawString(Temp(temps[i]), F(8, i == 0 ? FontStyle.Bold : FontStyle.Regular), i == 0 ? text : sub,
                 new RectangleF(pt.X - colW / 2 - 6 * u, pt.Y - 17 * u, colW + 12 * u, 14 * u), fmtC);
@@ -1629,11 +1677,11 @@ class WeatherForm : Form
             float bx = x + i * colW + (colW - bw) / 2;
             if (alone)
                 using (var track = new SolidBrush(Color.FromArgb(th.Light ? 18 : 22, th.Text)))
-                using (var p = Draw.Round(new RectangleF(bx, y, bw, h), bw / 2)) g.FillPath(track, p);
+                using (var p = Draw.Round(new RectangleF(bx, y, bw, h), th.Sig ? 0 : bw / 2)) g.FillPath(track, p);
             double pop = hours[i].Pop;
             if (double.IsNaN(pop) || pop < 10) continue;
             float bh = Math.Max(bw / 2, h * (float)Math.Min(1, pop / 100) * (alone ? 1 : 0.7f));
-            using (var p = Draw.Round(new RectangleF(bx, y + h - bh, bw, bh), Math.Min(bw / 2, (alone ? bw / 2 : 3 * u))))
+            using (var p = Draw.Round(new RectangleF(bx, y + h - bh, bw, bh), th.Sig ? 0 : Math.Min(bw / 2, (alone ? bw / 2 : 3 * u))))
             using (var b = new SolidBrush(Color.FromArgb(alone ? (int)(110 + 145 * Math.Min(1, pop / 100)) : (int)((th.Term ? 30 : 40) + 70 * Math.Min(1, pop / 100)), rain)))
                 g.FillPath(b, p);
         }
@@ -1718,18 +1766,19 @@ class WeatherForm : Form
             g.DrawString(Temp(d.Max), F(9.5f, FontStyle.Bold), text, new RectangleF(barX + barW + 4 * u, ry, tW, rh), fmtL);
 
             float bh = 5 * u, by = ry + (rh - bh) / 2;
-            using (var p = Draw.Round(new RectangleF(barX, by, barW, bh), bh / 2))
+            using (var p = Draw.Round(new RectangleF(barX, by, barW, bh), th.Sig ? 0 : bh / 2))
             using (var b = new SolidBrush(Color.FromArgb(th.Light ? 22 : 26, th.Text))) g.FillPath(b, p);
             if (double.IsNaN(d.Min) || double.IsNaN(d.Max)) continue;
             float s0 = barX + barW * (float)((d.Min - lo) / (hi - lo)), s1 = barX + barW * (float)((d.Max - lo) / (hi - lo));
             if (s1 - s0 < bh) s1 = s0 + bh;
             var seg = new RectangleF(s0, by, s1 - s0, bh);
-            using (var p = Draw.Round(seg, bh / 2))
+            using (var p = Draw.Round(seg, th.Sig ? 0 : bh / 2))
             using (var b = new LinearGradientBrush(new RectangleF(barX - 1, by, barW + 2, bh), TempCol(th, lo), TempCol(th, hi), 0f))
                 g.FillPath(b, p);
             if (d.Date == today && !double.IsNaN(f.Temp))
             {
                 float nx = barX + barW * (float)Math.Max(0, Math.Min(1, (f.Temp - lo) / (hi - lo)));
+                if (th.Sig) { using (var b = new SolidBrush(th.Accent)) g.FillRectangle(b, nx - 1.5f * u, by - 3 * u, 3 * u, bh + 6 * u); continue; }
                 using (var b = new SolidBrush(th.Text)) g.FillEllipse(b, nx - bh * 0.8f, by - bh * 0.3f, bh * 1.6f, bh * 1.6f);
                 using (var pen = new Pen(th.Bg, 1.2f * u)) g.DrawEllipse(pen, nx - bh * 0.8f, by - bh * 0.3f, bh * 1.6f, bh * 1.6f);
             }
@@ -1744,7 +1793,8 @@ class WeatherForm : Form
         got.TryGetValue(p.Key, out f);
         bool main = c.View == 2 && p.Key == c.Main.Key;
         Tile(g, th, r);
-        if (main && !th.Term)
+        if (main && th.Sig) using (var b = new SolidBrush(th.Accent)) g.FillRectangle(b, r.X, r.Y, 5 * u, r.Height);
+        else if (main && !th.Term)
             using (var b = new SolidBrush(th.Accent))
             using (var path = Draw.Round(new RectangleF(r.X + 4 * u, r.Y + 14 * u, 3 * u, r.Height - 28 * u), 1.5f * u)) g.FillPath(b, path);
         float x = r.X + 12 * u, right = r.Right - 10 * u;
@@ -1790,8 +1840,8 @@ class WeatherForm : Form
             }
         }
 
-        g.DrawString(name, F(10.5f, FontStyle.Bold), text, new RectangleF(x, r.Y + 8 * u, textRight - x, 22 * u), fmtL);
-        g.DrawString(line, F(8.5f), sub, new RectangleF(x, r.Y + 30 * u, textRight - x, 18 * u), fmtL);
+        g.DrawString(th.Sig ? name.ToUpperInvariant() : name, th.Sig ? Imp(11) : F(10.5f, FontStyle.Bold), text, new RectangleF(x, r.Y + 8 * u, textRight - x, 22 * u), fmtL);
+        g.DrawString(th.Sig ? line.ToUpperInvariant() : line, F(8.5f), sub, new RectangleF(x, r.Y + 30 * u, textRight - x, 18 * u), fmtL);
     }
 
     // cold blue through mild green to hot orange-red, by °C
@@ -2209,13 +2259,18 @@ class Theme
         Name = name; Bg = bg; Text = text; Sub = sub; Accent = accent; Light = light;
     }
 
-    public Color Line { get { return Term ? Color.FromArgb(110, Sub) : Light ? Color.FromArgb(30, 0, 0, 0) : Color.FromArgb(28, 255, 255, 255); } }
+    // Signal and Runner: the Swiss-grid looks from Stats v6, Hub and Notes (hard outlines, Impact numerals, one structural colour).
+    public bool Sig { get { return IsSig(Name); } }
+    public static bool IsSig(string name) { return name != null && (name.StartsWith("Signal ") || name.StartsWith("Runner ")); }
+    public static readonly Color Ink = Color.FromArgb(8, 8, 7);
+    public Color Line { get { return Sig ? Text : Term ? Color.FromArgb(110, Sub) : Light ? Color.FromArgb(30, 0, 0, 0) : Color.FromArgb(28, 255, 255, 255); } }
 
     static Color C(int r, int g, int b) { return Color.FromArgb(r, g, b); }
 
     // The terminal themes (the same green, amber and yellow as Kinetik's dashboard and Kinetik Screen) draw in a
     // monospace font unless a font is picked, and their divider lines glow in the theme's colour.
-    public bool Term { get { return IsTerm(Name); } }
+    public bool Term { get { return IsTerm(Name) || Sig; } } // Sig borrows the flat, one-colour drawing
+    public Color OnAccent { get { return Ink; } }
     public static bool IsTerm(string name) { return name == "Terminal" || name == "Amber terminal" || name == "Yellow terminal"; }
     static string mono;
     public static string Mono
@@ -2233,6 +2288,11 @@ class Theme
 
     public static readonly Theme[] All =
     {
+        new Theme("Signal dark", C(18, 18, 18), C(242, 240, 234), C(170, 170, 170), C(255, 90, 0), false),
+        new Theme("Signal light", C(242, 240, 234), C(18, 18, 18), C(86, 84, 80), C(255, 90, 0), true),
+        new Theme("Runner dark", C(18, 22, 24), C(247, 247, 242), C(176, 190, 192), C(255, 242, 0), false),
+        new Theme("Runner light", C(244, 244, 242), C(10, 10, 10), C(76, 85, 85), C(0, 150, 220), true),
+        new Theme("Runner cyan", C(10, 29, 44), C(233, 249, 250), C(157, 198, 208), C(0, 235, 230), false),
         new Theme("Midnight", C(22, 22, 26), C(242, 242, 246), C(168, 168, 180), C(240, 88, 88), false),
         new Theme("Navy", C(22, 27, 40), C(236, 240, 248), C(138, 150, 176), C(77, 166, 255), false),
         new Theme("Graphite", C(40, 40, 44), C(236, 236, 236), C(160, 160, 166), C(255, 159, 10), false),
@@ -2294,6 +2354,7 @@ static class Draw
     public static GraphicsPath Round(RectangleF r, float rad)
     {
         var p = new GraphicsPath();
+        if (rad <= 0) { p.AddRectangle(r); return p; }
         rad = Math.Min(rad, Math.Min(r.Width, r.Height) / 2);
         float d = rad * 2;
         p.AddArc(r.X, r.Y, d, d, 180, 90);
