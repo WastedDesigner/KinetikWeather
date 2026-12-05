@@ -22,12 +22,12 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Kinetik Weather")]
 [assembly: AssemblyProduct("Kinetik Weather")]
 [assembly: AssemblyCopyright("Copyright © 2026 Akila Sella Hennedige")]
-[assembly: AssemblyVersion("2.2.1.0")]
-[assembly: AssemblyFileVersion("2.2.0.0")]
+[assembly: AssemblyVersion("2.3.0.0")]
+[assembly: AssemblyFileVersion("2.3.0.0")]
 
 static class Program
 {
-    public const string Version = "2.2.1";
+    public const string Version = "2.3.0";
     // --demo: a made-up forecast, nothing fetched, read from or saved to this PC. "--theme Name" picks its theme.
     // "--shot file.png" draws the demo card into a PNG and quits (for the README screenshots). "--view 0|1|2" picks how
     // the demo's four places are shown (see Settings.View).
@@ -83,6 +83,7 @@ class Settings
     public bool RainAlert = true, ShowWarnings = true, ShowAir = true, FeelsHero; // FeelsHero: the big temperature is the feels-like one
     public int View = 1; // 0 just the main place, 1 the main place in full with the others as rows below, 2 every place as a row
     public bool Use24h = CultureInfo.CurrentCulture.DateTimeFormat.ShortTimePattern.Contains("H");
+    public int SignalLook = 1; // 0 only while an older install is read: the app theme moves to Signal once
     public string ThemeName = "Signal dark", FontName = ""; // "" = Segoe UI Variable Text
     public string Place = "", Lat = "", Lon = "";        // the main place; Lat/Lon as invariant-culture decimals
     public string Others = "";                           // the other places, "Name|lat|lon" joined by ";"
@@ -180,6 +181,8 @@ class Settings
                     }
         }
         catch { ok = false; }
+        if (s.ThemeName != "Auto" && s.ThemeName != "App" && !Theme.All.Any(t => t.Name == s.ThemeName)) s.ThemeName = "Signal dark"; // the other colour themes were cut in 2.3
+        try { using (var k = Registry.CurrentUser.OpenSubKey(KeyPath)) if (k != null && ok && k.GetValue("SignalLook") == null) { s.SignalLook = 1; KinetikSuite.Look.Save("Signal Dark", "Signal"); } } catch { } // 2.3.0: the new app theme, once
         KinetikSuite.SettingsValidation.Sanitize(s); s.View = Math.Max(0, Math.Min(2, s.View)); return s;
     }
 
@@ -2260,7 +2263,8 @@ class Theme
     }
 
     // Signal and Runner: the Swiss-grid looks from Stats v6, Hub and Notes (hard outlines, Impact numerals, one structural colour).
-    public bool Sig { get { return IsSig(Name); } }
+    public bool AppSig; // "Match app theme" while the shared app theme is Signal or Runner
+    public bool Sig { get { return AppSig || IsSig(Name); } }
     public static bool IsSig(string name) { return name != null && (name.StartsWith("Signal ") || name.StartsWith("Runner ")); }
     public static readonly Color Ink = Color.FromArgb(8, 8, 7);
     public Color Line { get { return Sig ? Text : Term ? Color.FromArgb(110, Sub) : Light ? Color.FromArgb(30, 0, 0, 0) : Color.FromArgb(28, 255, 255, 255); } }
@@ -2292,31 +2296,12 @@ class Theme
         new Theme("Signal light", C(242, 240, 234), C(18, 18, 18), C(86, 84, 80), C(255, 90, 0), true),
         new Theme("Runner dark", C(18, 22, 24), C(247, 247, 242), C(176, 190, 192), C(255, 242, 0), false),
         new Theme("Runner light", C(244, 244, 242), C(10, 10, 10), C(76, 85, 85), C(0, 150, 220), true),
-        new Theme("Runner cyan", C(10, 29, 44), C(233, 249, 250), C(157, 198, 208), C(0, 235, 230), false),
-        new Theme("Midnight", C(22, 22, 26), C(242, 242, 246), C(168, 168, 180), C(240, 88, 88), false),
-        new Theme("Navy", C(22, 27, 40), C(236, 240, 248), C(138, 150, 176), C(77, 166, 255), false),
-        new Theme("Graphite", C(40, 40, 44), C(236, 236, 236), C(160, 160, 166), C(255, 159, 10), false),
-        new Theme("Nord", C(46, 52, 64), C(236, 239, 244), C(152, 162, 182), C(136, 192, 208), false),
-        new Theme("Dracula", C(40, 42, 54), C(248, 248, 242), C(150, 156, 192), C(255, 121, 198), false),
-        new Theme("Solarized", C(0, 43, 54), C(238, 232, 213), C(131, 148, 150), C(203, 75, 22), false),
-        new Theme("Forest", C(22, 33, 27), C(228, 240, 231), C(138, 166, 148), C(108, 201, 124), false),
-        new Theme("Ocean", C(12, 29, 45), C(228, 242, 250), C(128, 160, 186), C(56, 198, 232), false),
-        new Theme("Sunset", C(40, 23, 35), C(250, 236, 240), C(192, 150, 172), C(255, 138, 92), false),
-        new Theme("Mono", C(10, 10, 10), C(245, 245, 245), C(140, 140, 140), C(245, 245, 245), false),
-        new Theme("OLED black", C(0, 0, 0), C(242, 242, 245), C(136, 136, 146), C(76, 194, 255), false),
-        new Theme("Mocha", C(30, 30, 46), C(205, 214, 244), C(147, 153, 178), C(203, 166, 247), false),
-        new Theme("Terminal", C(3, 10, 5), C(90, 255, 120), C(46, 170, 80), C(205, 255, 215), false),
-        new Theme("Amber terminal", C(12, 7, 0), C(255, 182, 40), C(185, 118, 22), C(255, 232, 180), false),
-        new Theme("Yellow terminal", C(0, 0, 0), C(255, 226, 0), C(200, 178, 0), C(255, 255, 190), false),
-        new Theme("Light", C(246, 246, 248), C(24, 24, 28), C(96, 96, 106), C(230, 70, 70), true),
-        new Theme("Paper", C(250, 246, 236), C(52, 42, 32), C(132, 116, 96), C(204, 92, 52), true),
-        new Theme("Frost", C(236, 242, 250), C(20, 30, 48), C(92, 106, 132), C(40, 120, 230), true),
     };
 
     public static Theme Get(string name)
     {
         // "App" follows the theme and accent colour every Kinetik app shares.
-        if (name == "App") { var l = KinetikSuite.Look.Current; return new Theme("App", l.Card, l.Text, l.Sub, l.Accent, l.Light); }
+        if (name == "App") { var l = KinetikSuite.Look.Current; return new Theme("App", l.Card, l.Text, l.Sub, l.Accent, l.Light) { AppSig = l.Name != null && (l.Name.StartsWith("Signal") || l.Name.StartsWith("Runner")) }; }
         if (name == "Auto")
         {
             bool light = false;
@@ -2326,7 +2311,7 @@ class Theme
                     light = k != null && Convert.ToInt32(k.GetValue("AppsUseLightTheme", 0)) == 1;
             }
             catch { }
-            return Get(light ? "Light" : "Midnight");
+            return Get(light ? "Signal light" : "Signal dark");
         }
         foreach (var t in All) if (t.Name == name) return t;
         return All[0];
@@ -2575,10 +2560,10 @@ class ThemeTile : Control
         var inner = new RectangleF(I(8), I(8), Width - I(16), Height - I(34));
         if (ThemeName == "Auto")
         {
-            Mini(g, inner, Theme.Get("Midnight"));
+            Mini(g, inner, Theme.Get("Signal dark"));
             var st = g.Save();
             g.SetClip(new RectangleF(inner.X + inner.Width / 2, inner.Y, inner.Width, inner.Height));
-            Mini(g, inner, Theme.Get("Light"));
+            Mini(g, inner, Theme.Get("Signal light"));
             g.Restore(st);
         }
         else Mini(g, inner, Theme.Get(ThemeName));

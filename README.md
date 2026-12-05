@@ -8,15 +8,22 @@
 It's a small portable app with no installer. It's a companion to [Kinetik Stats](https://github.com/WastedDesigner/Kinetik), the taskbar system monitor, and [Kinetik Calendar](https://github.com/WastedDesigner/KinetikCalendar), and shares their look.
 
 <p>
-  <img src="screenshots/widget.png" alt="Kinetik Weather in the Midnight theme: current conditions with details, the next 12 hours as a temperature curve with rain bars, sunrise and sunset, five days ahead, and three other places as compact rows" width="370">
-  <img src="screenshots/widget-light.png" alt="Kinetik Weather in the Light theme, showing one place" width="370">
+  <img src="screenshots/widget.png" alt="Kinetik Weather in Signal dark: current conditions, the next 12 hours, sunrise and sunset, five days and other places" width="330">
+  <img src="screenshots/widget-light.png" alt="Kinetik Weather in Signal light" width="330">
 </p>
 <p>
-  <img src="screenshots/places.png" alt="Kinetik Weather showing four places as a compact list, each with its local time, conditions, a small temperature line, icon and temperature" width="370">
-  <img src="screenshots/widget-terminal.png" alt="Kinetik Weather in the green Terminal theme, in a monospace font with line-drawn icons" width="370">
+  <img src="screenshots/widget-runner.png" alt="Kinetik Weather in Runner dark" width="330">
+  <img src="screenshots/widget-runner-light.png" alt="Kinetik Weather in Runner light with a thunderstorm alert" width="330">
+  <img src="screenshots/places.png" alt="Four places as a compact list" width="330">
 </p>
 
 > **About this project:** I made this for my own desktop and decided to share it in case anyone else finds it useful. If you run into a bug or have an idea for a feature, please open an issue.
+
+## What's new in 2.3
+
+- **The Signal look**, shared with Kinetik Stats, Notes, Hub, Calendar and Clock: square outlined cards, Impact numerals, a solid accent block behind the weather icon, ruled sections.
+- **Four widget themes:** **Signal dark**, **Signal light**, **Runner dark** and **Runner light** (light blue), plus Match Windows and Match app theme. The other colour and terminal themes are gone; anyone on one is moved to Signal dark.
+- Signal and Runner are also in the shared app theme, so the settings window and menus can match.
 
 ## What's new in 2.1
 
@@ -49,7 +56,7 @@ Part of the Kinetik apps, with [Kinetik Stats](https://github.com/WastedDesigner
 - **Several places at once:** add up to eight under right-click → Places. Show just the main place, the main place in full with the others as compact rows below it, or every place as a compact row (local time, conditions, the next 12 hours as a little line, and the day's range). Click a row to make that place the main one
 - **Works offline:** the last forecast is kept, so the widget fills in at once at startup and keeps showing it without internet
 - **°C or °F, km/h, mph or m/s, 12- or 24-hour time**
-- **Themes** in the Kinetik apps' style, including green, amber and yellow **terminal** themes (monospace text and line-drawn icons), a choice of fonts, size and background opacity
+- **Themes:** Signal and Runner, each dark or light, a choice of fonts, size and background opacity
 - **Placement:** on the desktop, a normal window or always on top; drag anywhere, snap to edges, lock, click-through
 - **Double-click** for a live rain radar map of your place (Windy.com)
 - **Settings backup** next to the exe, offered again on a fresh Windows
