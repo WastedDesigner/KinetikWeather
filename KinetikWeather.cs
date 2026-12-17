@@ -1649,11 +1649,22 @@ class WeatherForm : Form
     // today's daylight: sunrise and sunset at the ends of the horizon, the sun's path as a dome 2.4 times as wide as it is tall
     void PaintSunSig(Graphics g, Theme th, Brush text, Brush sub, Forecast fc, DayF today, float x, float y, float w, float h)
     {
+        if (!float.IsFinite(w) || w <= 0) return;
         var now = fc.PlaceNow;
         float sideW = 78 * u, ah = 66 * u, arcW = Math.Min(w - sideW * 2 - 16 * u, ah * 2.4f);
         float ax = x + (w - arcW) / 2, ay = y + 8 * u, hy = ay + ah;
         var arc = new RectangleF(ax, ay, arcW, ah * 2);
-        using (var pen = new Pen(Color.FromArgb(150, th.Sub), 1.6f * u) { DashStyle = DashStyle.Dot }) g.DrawArc(pen, arc, 180, 180);
+        bool drewArc = false;
+        if (arcW >= 24 * u)
+            using (var pen = new Pen(Color.FromArgb(150, th.Sub), 1.6f * u) { DashStyle = DashStyle.Dot })
+                drewArc = TryDrawSunArc(g, pen, arc, 180);
+        if (!drewArc)
+        {
+            // The clock labels still fit when the curve has no usable space.
+            SigClock(g, th, text, sub, x, hy, w / 2, "Sunrise", today.Rise, false);
+            SigClock(g, th, text, sub, x + w / 2, hy, w / 2, "Sunset", today.Set, true);
+            return;
+        }
         using (var b = new SolidBrush(th.Text))
         {
             g.FillRectangle(b, ax - 14 * u, hy, arcW + 28 * u, 2 * u);       // the horizon
@@ -1663,7 +1674,7 @@ class WeatherForm : Form
         double fr = (now - today.Rise).TotalMinutes / Math.Max(1, (today.Set - today.Rise).TotalMinutes);
         if (fr > 0 && fr < 1)
         {
-            using (var pen = new Pen(th.Accent, 3.5f * u)) g.DrawArc(pen, arc, 180, (float)(180 * fr));
+            using (var pen = new Pen(th.Accent, 3.5f * u)) TryDrawSunArc(g, pen, arc, (float)(180 * fr));
             double a = Math.PI * (1 - fr);
             float sx = ax + arcW / 2 + (float)Math.Cos(a) * arcW / 2, sy = hy - (float)Math.Sin(a) * ah, r = 6 * u;
             using (var b = new SolidBrush(th.Accent)) g.FillRectangle(b, sx - r, sy - r, r * 2, r * 2);
@@ -1998,28 +2009,42 @@ class WeatherForm : Form
     }
 
     // the sun's path across today, with where it is now, sunrise and sunset under the ends
+    static bool TryDrawSunArc(Graphics g, Pen pen, RectangleF arc, float sweep)
+    {
+        if (!float.IsFinite(arc.Width) || !float.IsFinite(arc.Height) || arc.Width <= 0 || arc.Height <= 0 || sweep <= 0) return false;
+        try { g.DrawArc(pen, arc, 180, sweep); return true; }
+        catch (ExternalException e) when (e.ErrorCode == unchecked((int)0x8000FFFF))
+        {
+            // The widget can still show the daylight times when GDI+ rejects the arc.
+            return false;
+        }
+    }
+
     void PaintSun(Graphics g, Theme th, Brush text, Brush sub, Forecast fc, DayF today, float x, float y, float w)
     {
+        if (!float.IsFinite(w) || w <= 0) return;
         var now = fc.PlaceNow;
         var sun = SunCol(th);
         float arcW = w * 0.46f, ax = x + (w - arcW) / 2, ay = y + 4 * u, ah = SunH * u - 22 * u;
         var arc = new RectangleF(ax, ay, arcW, ah * 2);
+        bool drewArc;
         using (var pen = new Pen(Color.FromArgb(th.Light ? 60 : 70, th.Sub), 1.4f * u) { DashStyle = DashStyle.Dot })
-            g.DrawArc(pen, arc, 180, 180);
-        using (var pen = new Pen(th.Line, 1)) g.DrawLine(pen, ax - 10 * u, ay + ah, ax + arcW + 10 * u, ay + ah);
+            drewArc = TryDrawSunArc(g, pen, arc, 180);
+        if (drewArc)
+            using (var pen = new Pen(th.Line, 1)) g.DrawLine(pen, ax - 10 * u, ay + ah, ax + arcW + 10 * u, ay + ah);
 
         double f = (now - today.Rise).TotalMinutes / Math.Max(1, (today.Set - today.Rise).TotalMinutes);
-        if (f > 0 && f < 1)
+        if (drewArc && f > 0 && f < 1)
         {
             // the part already travelled, then the sun itself
-            using (var pen = new Pen(Color.FromArgb(200, sun), 1.8f * u)) g.DrawArc(pen, arc, 180, (float)(180 * f));
+            using (var pen = new Pen(Color.FromArgb(200, sun), 1.8f * u)) TryDrawSunArc(g, pen, arc, (float)(180 * f));
             double a = Math.PI * (1 - f);
             float sx = ax + arcW / 2 + (float)Math.Cos(a) * arcW / 2, sy = ay + ah - (float)Math.Sin(a) * ah, r = 5 * u;
             using (var b = new SolidBrush(Color.FromArgb(60, sun))) g.FillEllipse(b, sx - r * 1.8f, sy - r * 1.8f, r * 3.6f, r * 3.6f);
             using (var b = new SolidBrush(sun)) g.FillEllipse(b, sx - r, sy - r, r * 2, r * 2);
         }
 
-        float lw = (w - arcW) / 2 - 6 * u;
+        float lw = Math.Max(1, (w - (drewArc ? arcW : 0)) / 2 - 6 * u);
         var lf = F(8);
         g.DrawString("Sunrise", lf, sub, new RectangleF(x, y + 2 * u, lw, 15 * u), fmtL);
         g.DrawString(ClockText(today.Rise), F(10, FontStyle.Bold), text, new RectangleF(x, y + 17 * u, lw, 18 * u), fmtL);

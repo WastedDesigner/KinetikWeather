@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Linq;
+using System.Reflection;
 
 // Compile alongside the app with /main:WeatherFeatureTests (KinetikWeather.cs, SuiteSupport.cs, JsonShim.cs). Nothing is fetched or saved.
 static class WeatherFeatureTests
@@ -12,11 +14,12 @@ static class WeatherFeatureTests
     {
         var f = new Forecast { Offset = (int)TimeZoneInfo.Local.GetUtcOffset(DateTime.UtcNow).TotalSeconds, Fetched = DateTime.UtcNow };
         var start = f.PlaceNow.Date;
-        for (int i = 0; i < 48; i++) f.Hours.Add(new Hour { T = start.AddHours(i), Temp = 20, Pop = 0, Code = 1, Rain = 0, Gust = 20 });
+        for (int i = 0; i < 60; i++) f.Hours.Add(new Hour { T = start.AddHours(i), Temp = 20, Pop = 0, Code = 1, Rain = 0, Gust = 20 });
         for (int i = 0; i < 3; i++) f.Days.Add(new DayF { Date = start.AddDays(i), Max = 25, Min = 14 });
         return f;
     }
 
+    [STAThread]
     static void Main()
     {
         // the new fields come out of Open-Meteo's JSON
@@ -72,5 +75,28 @@ static class WeatherFeatureTests
         try { Weather.ParseAir("{\"current\":{\"us_aqi\":null}}"); Check(false, "Missing index is refused"); } catch (FormatException) { }
 
         Console.WriteLine("PASS: new forecast fields, alerts, rain in the next hour and air quality.");
+
+        Program.Demo = true;
+        Program.ShotPath = "unused.png"; // Keep the tray icon hidden. The test draws to its own bitmap.
+        using var form = new WeatherForm();
+        using var bitmap = new Bitmap(320, 120);
+        using var graphics = Graphics.FromImage(bitmap);
+        var theme = new Theme("Signal dark", Color.Black, Color.White, Color.White, Color.Orange, false);
+        var today = new DayF { Rise = f.PlaceNow.AddHours(-3), Set = f.PlaceNow.AddHours(3) };
+        const BindingFlags privateInstance = BindingFlags.NonPublic | BindingFlags.Instance;
+        var signal = typeof(WeatherForm).GetMethod("PaintSunSig", privateInstance);
+        var classic = typeof(WeatherForm).GetMethod("PaintSun", privateInstance);
+        foreach (float width in new[] { 0f, 160f, 300f })
+        {
+            graphics.Clear(Color.Transparent);
+            signal.Invoke(form, new object[] { graphics, theme, Brushes.White, Brushes.White, f, today, 0f, 0f, width, 104f });
+            if (width == 160f)
+            {
+                bool Marks(int start) => Enumerable.Range(start, 80).Any(x => Enumerable.Range(14, 61).Any(y => bitmap.GetPixel(x, y).A > 0));
+                Check(Marks(0) && Marks(80), "Both daylight clocks should render when the arc cannot fit");
+            }
+            classic.Invoke(form, new object[] { graphics, theme, Brushes.White, Brushes.White, f, today, 0f, 0f, width });
+        }
+        Console.WriteLine("PASS: daylight paints at narrow and normal widths, with both clocks in the compact layout.");
     }
 }
