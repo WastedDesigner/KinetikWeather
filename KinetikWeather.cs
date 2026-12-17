@@ -1039,7 +1039,7 @@ class WeatherForm : Form
     {
         if (!c.Snap) return p;
         var wa = Screen.FromPoint(Cursor.Position).WorkingArea;
-        int gap = (int)(12 * u), reach = (int)(18 * u);
+        int gap = (int)(12 * DeviceDpi / 96f), reach = (int)(18 * u);
         int left = p.X + margin, top = p.Y + margin, right = p.X + winW - margin, bottom = p.Y + winH - margin;
         if (Math.Abs(left - (wa.Left + gap)) < reach) p.X = wa.Left + gap - margin;
         else if (Math.Abs(right - (wa.Right - gap)) < reach) p.X = wa.Right - gap - winW + margin;
@@ -1053,7 +1053,7 @@ class WeatherForm : Form
         if (c.X == int.MinValue || !Screen.AllScreens.Any(sc => sc.WorkingArea.IntersectsWith(new Rectangle(c.X, c.Y, winW, winH))))
         {
             var wa = Screen.PrimaryScreen.WorkingArea;
-            int gap = (int)(12 * u);
+            int gap = (int)(12 * DeviceDpi / 96f);
             c.X = wa.Right - gap - winW + margin;
             c.Y = wa.Top + gap - margin;
         }
@@ -1225,6 +1225,7 @@ class WeatherForm : Form
     // Courier New for the small meta lines in the Signal themes.
     Font M(float size)
     {
+        if (c.FontName != "") return F(size); // a chosen font is used for every small line
         var key = Fam + "|" + u + "|" + DeviceDpi;
         if (key != fontKey) { DisposeFonts(); fontKey = key; }
         var k = "mono" + size;
@@ -1252,6 +1253,8 @@ class WeatherForm : Form
     static readonly StringFormat fmtL = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
     static readonly StringFormat fmtR = new StringFormat { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
     static readonly StringFormat fmtC = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap };
+
+    static readonly StringFormat fmtHead = new StringFormat(StringFormat.GenericTypographic) { FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter };
 
     float CardRadius(Theme th) { return (th.Sig ? 0 : th.Term ? 6 : 18) * u; }
     float Rule(Theme th) { return Math.Max(1, th.Sig ? 2 * u : u); } // the outline weight
@@ -1440,7 +1443,7 @@ class WeatherForm : Form
 
     // ---- Signal layout: sections run edge to edge, split by hard rules and numbered, like the Stats v6, Hub and Notes mockups.
     // Every section's box starts with its own rule, so the heights below add up to the card's.
-    const float SHeader = 40, SRule = 2, SBanner = 34, SHero = 128, SChips = 56, SHead = 28, SBars = 96, SBarsOnly = 48, SSunBody = 104, SDayRow = 28, SPlace = 66, SPad = 14;
+    const float SHeader = 46, SRule = 2, SBanner = 34, SHero = 128, SChips = 56, SHead = 28, SBars = 96, SBarsOnly = 48, SSunBody = 104, SDayRow = 28, SPlace = 66, SPad = 16;
     bool SigTheme { get { return Theme.Get(c.ThemeName).Sig; } }
 
     float SigHeight()
@@ -1469,8 +1472,10 @@ class WeatherForm : Form
 
     void PaintSig(Graphics g, Theme th, Brush text, Brush sub, RectangleF card, Forecast f)
     {
-        float R = SRule * u, P = SPad * u, x = card.X, w = card.Width, y = card.Y;
-        using (var b = new SolidBrush(th.Accent)) g.FillRectangle(b, x, y, w, 5 * u); // the accent rule across the top, as on Kinetik Calendar
+        float R = (float)Math.Round(SRule * u), P = SPad * u, x = card.X, w = card.Width, y = card.Y;
+        // The suite header (same on Stats, Calendar, Feeds, Kite and Clock): a 5 px accent bar, the title, and a 2 px rule ending at 48 px, all in whole pixels.
+        float bar = (float)Math.Round(5 * u), headH = (float)Math.Round((SHeader + SRule) * u) - R;
+        using (var b = new SolidBrush(th.Accent)) g.FillRectangle(b, x, y, w, bar);
         Action<float> rule = ry => { using (var b = new SolidBrush(th.Text)) g.FillRectangle(b, x, ry, w, R); };
         int num = 0;
         Action<float, string, string> head = (ry, title, meta) =>
@@ -1489,12 +1494,12 @@ class WeatherForm : Form
             : lastError != null ? (f == null ? "" : "Offline · " + Ago(f.Fetched))
             : f != null ? "Updated " + Ago(c.View == 2 ? OldestFetch : f.Fetched) : "";
         string title = !c.HasPlace ? "Kinetik Weather" : c.View == 2 || c.Place == "" ? "Weather" : c.Place;
-        var hr = new RectangleF(x + P, y + 5 * u, w - P * 2, (SHeader - 5) * u);
+        var hr = new RectangleF(x + P, y + bar, w - P * 2, headH - bar);
         using (var warn = new SolidBrush(lastError != null ? th.Accent : th.Sub)) g.DrawString(status.ToUpperInvariant(), M(8), warn, hr, fmtR);
         float sw = status == "" ? 0 : g.MeasureString(status.ToUpperInvariant(), M(8), 600, fmtR).Width + 8 * u;
-        using (var ab = new SolidBrush(th.Accent)) g.DrawString("//", Imp(12), ab, new RectangleF(hr.X, hr.Y, 22 * u, hr.Height), fmtL);
-        g.DrawString(title.ToUpperInvariant(), Imp(12), text, new RectangleF(hr.X + 22 * u, hr.Y, hr.Width - 22 * u - sw, hr.Height), fmtL);
-        y += SHeader * u;
+        float ih = Imp(16.5f).GetHeight(g);
+        g.DrawString(title.ToUpperInvariant(), Imp(16.5f), text, new RectangleF(hr.X, hr.Y + (hr.Height - ih) / 2, hr.Width - sw, ih + u), fmtHead);
+        y += headH;
 
         if (!c.HasPlace || (Detailed && f == null))
         {
@@ -1814,7 +1819,8 @@ class WeatherForm : Form
             float vw = g.MeasureString(items[i][2], vf, 400, fmtL).Width - 1 * u;
             g.DrawString(items[i][2], vf, text, new RectangleF(vx, r.Y + (th.Sig ? 20 : 23) * u, r.Right - vx - 4 * u, (th.Sig ? 28 : 20) * u), fmtL);
             if (items[i][3] != "" && vx + vw < r.Right - 8 * u)
-                g.DrawString(items[i][3], F(7.5f), sub, new RectangleF(vx + vw, r.Y + (th.Sig ? 29 : 25) * u, r.Right - vx - vw - 2 * u, 18 * u), fmtL);
+                if (th.Sig) g.DrawString(items[i][3], F(7), sub, vx + vw - u, r.Y + 33 * u, fmtHead); // no side padding, so "km/h" fits
+                else g.DrawString(items[i][3], F(7.5f), sub, new RectangleF(vx + vw, r.Y + 25 * u, r.Right - vx - vw - 2 * u, 18 * u), fmtL);
         }
     }
 
